@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Rocket Rickshaw — Desi Delivery</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { width:100%; height:100%; overflow:hidden; background:#f7b733;
+    font-family:"Baloo 2","Comic Sans MS",system-ui,-apple-system,sans-serif;
+    touch-action:none; user-select:none; -webkit-user-select:none; }
+  #game { position:fixed; inset:0; display:block; }
+  #home { position:fixed; inset:0; z-index:20; background:#f7b733; }
+  #home img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+  .home-btn { position:absolute; background:transparent; border:0; cursor:pointer; }
+  .home-btn:active { background:rgba(255,255,255,.18); border-radius:24px; }
+  /* ---------- HUD like the inspo ---------- */
+  #hud { position:fixed; inset:0; z-index:10; pointer-events:none; display:none; }
+  .pill { position:absolute; display:flex; align-items:center; gap:7px;
+    background:linear-gradient(180deg,#5a4632,#3d2c1c); color:#fff6e8; font-weight:800;
+    border:3px solid #ffb400; border-radius:999px; box-shadow:0 4px 12px rgba(60,30,0,.4); }
+  #btn-pause { position:absolute; pointer-events:auto; cursor:pointer;
+    top:calc(env(safe-area-inset-top,0px) + 10px); left:12px; width:52px; height:52px;
+    border-radius:16px; border:3px solid #e8dcc8; background:linear-gradient(180deg,#fffaf0,#f0e2c8);
+    font-size:20px; font-weight:900; color:#5a4632; box-shadow:0 4px 12px rgba(60,30,0,.35); }
+  #timer { top:calc(env(safe-area-inset-top,0px) + 12px); left:50%; transform:translateX(-50%);
+    font-size:23px; padding:5px 20px 5px 14px; }
+  #timer .ic { color:#ffb400; }
+  #cash { top:calc(env(safe-area-inset-top,0px) + 12px); right:12px; font-size:21px; padding:5px 18px 5px 12px; }
+  #cash .star { background:#ffb400; color:#7a4a00; border-radius:50%; width:26px; height:26px;
+    display:flex; align-items:center; justify-content:center; font-size:15px; }
+  #order { position:absolute; top:calc(env(safe-area-inset-top,0px) + 76px); left:12px;
+    background:rgba(255,250,238,.96); border-radius:18px; padding:9px 13px;
+    box-shadow:0 4px 14px rgba(60,30,0,.35); border:2px solid #f0dcb2; max-width:225px; }
+  #order .food { font-size:16px; font-weight:900; color:#3d2c1c; letter-spacing:.4px; }
+  #order .icons { font-size:25px; line-height:1.15; }
+  #order .hot { display:flex; align-items:center; gap:6px; margin-top:3px; }
+  #order .hot span { font-size:12px; font-weight:900; color:#159947; letter-spacing:.5px; }
+  #heatsegs { display:flex; gap:3px; }
+  #heatsegs i { width:21px; height:13px; border-radius:4px; background:#e8dcc8; display:block; }
+  #heatsegs i.on { background:linear-gradient(180deg,#7ee83c,#2fbf3a); }
+  #heatsegs i.warm { background:linear-gradient(180deg,#ffd23c,#ff9a1a); }
+  #heatsegs i.cold { background:linear-gradient(180deg,#ff8a5d,#e23b2e); }
+  #minimap { position:absolute; top:calc(env(safe-area-inset-top,0px) + 76px); right:12px;
+    width:104px; height:104px; border-radius:22px; border:3px solid #fffaf0;
+    box-shadow:0 4px 14px rgba(60,30,0,.4); background:#b8d99a; }
+  #toast { position:absolute; left:50%; top:30%; transform:translateX(-50%) scale(.8);
+    background:rgba(61,44,28,.92); color:#fff6e8; font-weight:800; font-size:19px;
+    padding:10px 20px; border-radius:999px; opacity:0; transition:all .22s; white-space:nowrap;
+    border:2px solid #ffb400; }
+  #toast.show { opacity:1; transform:translateX(-50%) scale(1); }
+  /* steering wheel bottom-left */
+  #wheel { position:absolute; pointer-events:auto; cursor:grab;
+    left:14px; bottom:calc(env(safe-area-inset-bottom,0px) + 18px);
+    width:132px; height:132px; border-radius:50%;
+    background:radial-gradient(circle at 50% 42%, rgba(90,90,100,.55), rgba(40,40,48,.72));
+    box-shadow:0 8px 22px rgba(40,20,0,.45), inset 0 2px 8px rgba(255,255,255,.35); }
+  #wheel-inner { position:absolute; inset:11px; border-radius:50%;
+    border:13px solid #e8e2d4; box-shadow:inset 0 3px 8px rgba(0,0,0,.35), 0 3px 8px rgba(0,0,0,.3); }
+  #wheel-inner::before, #wheel-inner::after { content:""; position:absolute; background:#e8e2d4;
+    left:50%; top:50%; }
+  #wheel-inner::before { width:88%; height:13px; transform:translate(-50%,-50%); border-radius:7px; }
+  #wheel-inner::after { width:13px; height:52%; transform:translate(-50%,0); border-radius:7px; }
+  #wheel-hub { position:absolute; left:50%; top:50%; width:34px; height:34px; border-radius:50%;
+    transform:translate(-50%,-50%); background:#d8d2c2; box-shadow:0 2px 6px rgba(0,0,0,.4);
+    display:flex; align-items:center; justify-content:center; font-size:16px; }
+  .drive-btn { position:absolute; pointer-events:auto; cursor:pointer; border:0; font-family:inherit;
+    font-weight:900; box-shadow:0 6px 0 rgba(0,0,0,.25),0 10px 20px rgba(60,30,0,.4); }
+  .drive-btn:active { transform:translateY(4px); box-shadow:0 2px 0 rgba(0,0,0,.25); }
+  #btn-horn { right:118px; bottom:calc(env(safe-area-inset-bottom,0px) + 30px);
+    width:76px; height:76px; border-radius:22px; font-size:34px;
+    background:linear-gradient(180deg,#fffaf0,#f0e2c8); }
+  #btn-boost { right:16px; bottom:calc(env(safe-area-inset-bottom,0px) + 24px);
+    width:90px; height:90px; border-radius:26px; font-size:44px;
+    background:linear-gradient(180deg,#ffd94d,#ffb400); border:3px solid #fff3c4; }
+  #boostmeter { position:absolute; right:28px; bottom:calc(env(safe-area-inset-bottom,0px) + 120px);
+    width:66px; height:9px; background:rgba(61,44,28,.6); border-radius:99px; overflow:hidden;
+    border:1.5px solid rgba(255,246,232,.7); }
+  #boostfill { height:100%; width:100%; background:linear-gradient(90deg,#ff7a1a,#ffd23c); }
+  /* ---------- panels ---------- */
+  .panel { position:fixed; inset:0; z-index:30; display:none; align-items:center; justify-content:center;
+    background:rgba(50,25,0,.45); }
+  .card { width:min(340px,88vw); background:#fffaf0; border-radius:24px; padding:20px 18px 16px;
+    border:3px solid #ff8c1a; box-shadow:0 18px 44px rgba(60,30,0,.45);
+    max-height:88vh; overflow-y:auto; }
+  .card h2 { color:#7a2e0e; font-size:24px; text-align:center; margin-bottom:4px; }
+  .card .sub { text-align:center; color:#a3541e; font-weight:700; font-size:14px; margin-bottom:12px; }
+  .up-row { display:flex; align-items:center; gap:10px; background:#fff1da; border-radius:16px;
+    padding:10px 12px; margin-bottom:9px; }
+  .up-row .ic { font-size:27px; }
+  .up-row .nm { font-weight:800; color:#7a2e0e; font-size:16px; line-height:1.1; }
+  .up-row .ds { font-size:12px; color:#a3541e; font-weight:600; }
+  .up-row .pips { font-size:11px; letter-spacing:2px; color:#ff8c1a; }
+  .buy { margin-left:auto; border:0; cursor:pointer; font-family:inherit; font-weight:800;
+    background:#159947; color:#fff; padding:9px 13px; border-radius:999px; font-size:15px;
+    box-shadow:0 4px 0 rgba(0,0,0,.25); white-space:nowrap; }
+  .buy:disabled { background:#cbbfa8; box-shadow:none; }
+  .close-btn { display:block; margin:6px auto 0; border:0; cursor:pointer; font-family:inherit;
+    font-weight:800; font-size:17px; background:#159947; color:#fff; padding:12px 34px;
+    border-radius:999px; box-shadow:0 4px 0 rgba(0,0,0,.25); }
+  .set-row { display:flex; justify-content:space-between; align-items:center; padding:11px 4px;
+    font-weight:800; color:#7a2e0e; font-size:16px; border-bottom:2px dashed #f0dcb2; }
+  .set-row button { border:0; cursor:pointer; font-family:inherit; font-weight:800; font-size:14px;
+    background:#ffb400; color:#5a3200; padding:8px 16px; border-radius:999px; }
+  #loading { position:fixed; inset:0; z-index:40; background:#f7b733; display:flex;
+    flex-direction:column; align-items:center; justify-content:center; gap:14px;
+    color:#7a2e0e; font-weight:800; font-size:20px; }
+  #loadbar { width:210px; height:14px; background:rgba(255,255,255,.45); border-radius:99px; overflow:hidden; }
+  #loadfill { height:100%; width:0%; background:#159947; border-radius:99px; transition:width .2s; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud">
+  <button id="btn-pause" aria-label="Pause">⏸</button>
+  <div class="pill" id="timer"><span class="ic">⏱</span><span id="timer-text">01:24</span></div>
+  <div class="pill" id="cash"><span class="star">★</span><span id="cash-text">₹0</span></div>
+  <div id="order">
+    <div class="icons" id="order-icons">🍛 + 🫓</div>
+    <div class="food" id="order-food">BIRYANI + NAAN</div>
+    <div class="hot"><span id="hot-label">FOOD HOT</span>
+      <div id="heatsegs"><i></i><i></i><i></i><i></i><i></i></div>
+    </div>
+  </div>
+  <canvas id="minimap" width="208" height="208"></canvas>
+  <div id="toast"></div>
+  <div id="wheel"><div id="wheel-inner"></div><div id="wheel-hub">🛺</div></div>
+  <button id="btn-horn" class="drive-btn" aria-label="Horn">📣</button>
+  <div id="boostmeter"><div id="boostfill"></div></div>
+  <button id="btn-boost" class="drive-btn" aria-label="Rocket boost">🚀</button>
+</div>
+
+<div id="home" style="display:none">
+  <img id="home-img" src="img/home-screen.png" alt="Rocket Rickshaw — Desi Delivery">
+  <button class="home-btn" id="home-play" aria-label="Play"></button>
+  <button class="home-btn" id="home-google" aria-label="Continue with Google"></button>
+  <button class="home-btn" id="home-guest" aria-label="Play as guest"></button>
+  <button class="home-btn" id="home-gear" aria-label="Settings"></button>
+</div>
+
+<div class="panel" id="pause-panel">
+  <div class="card">
+    <h2>⏸ Paused</h2>
+    <div class="sub" id="pause-sub">₹0 · 0 deliveries</div>
+    <div id="shop-rows"></div>
+    <div class="set-row"><span>Sound</span><button id="set-mute">On</button></div>
+    <div class="set-row"><span>Reset progress</span><button id="set-reset">Reset</button></div>
+    <button class="close-btn" id="pause-close">▶ Keep driving!</button>
+  </div>
+</div>
+
+<div class="panel" id="settings-panel">
+  <div class="card">
+    <h2>⚙️ Settings</h2>
+    <div class="sub">Rocket Rickshaw — Desi Delivery</div>
+    <div class="set-row"><span>Sound</span><button id="set-mute2">On</button></div>
+    <div class="set-row"><span>Deliveries done</span><span id="set-deliveries">0</span></div>
+    <button class="close-btn" id="settings-close">Close</button>
+  </div>
+</div>
+
+<div id="loading">
+  <div>🛺 Loading Rocket Rickshaw…</div>
+  <div id="loadbar"><div id="loadfill"></div></div>
+</div>
+
+<script src="game.js"></script>
+</body>
+</html>
