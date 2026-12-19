@@ -1,28 +1,37 @@
 # Rocket Rickshaw — Desi Delivery
 
-Chase-cam rickshaw food-delivery game. Drive through traffic, dodge cows
-and wedding processions, honk everything out of the way, rocket-boost,
-deliver the food while it's hot, earn rupees, upgrade the rickshaw.
+Real-time 3D chase-cam rickshaw food-delivery game. Drive through traffic,
+dodge cows and wedding processions, honk everything out of the way,
+rocket-boost, deliver the food while it's hot, earn rupees, upgrade the
+rickshaw.
 
 ## How it was built
-Dawud's workflow (`~/workspace/custom-skills/game-build-workflow/WORKFLOW.md`):
-all art generated from code in Blender headless (no asset stores, no stock,
-no AI images), pre-rendered to sprite sheets, vanilla JS + 2D canvas PWA,
-phone-first portrait. Gameplay/HUD follow Dawud's inspo image (behind-the-
-rickshaw chase view, steering wheel, horn + rocket buttons, order card,
+Dawud's order (2026-12-18): "proper 3d buildings and stuff not flat pics…
+best graphics animations gameplay and looks". The v1 pre-rendered-sprite
+renderer was replaced with real-time 3D (Three.js, bundled locally — no
+CDN, no build step). All geometry and textures are generated from code:
+chunky toy/Pixar-style pastel Indian street, procedural canvas textures
+(road, sidewalks, striped awnings, building facades, sign boards, skyline),
+warm sun + soft shadows, ACES tone mapping, fog depth. No asset stores, no
+stock, no AI images. A realistic PBR tuk-tuk model Dawud offered and free
+Sketchfab assets were deliberately not used: style consistency with his
+home screen + gameplay inspo image, and payload budget.
+
+Gameplay/HUD follow Dawud's inspo image (behind-the-rickshaw chase view,
+steering wheel, horn + rocket buttons, order card with FOOD HOT bars,
 minimap). Home screen is Dawud's exact image, unmodified, with invisible
-buttons over the drawn ones.
+buttons over the drawn ones. Vertical everywhere: on a computer the
+vertical play area fits the screen height, centred, with blurred home-art
+side fill.
 
 - `index.html` — shell, HUD, panels
-- `game.js` — runtime (pseudo-3D road, traffic, orders, shop, save)
-- `img/` — WebP sprite sheets + `world.json` manifest + home screen
-
-No external assets used. A realistic PBR tuk-tuk model Dawud offered and
-free Sketchfab assets were deliberately not used: style consistency with
-his Pixar/toy home screen + inspo, and payload budget. All geometry is
-original code (`drafts/hero_scene.py` primitives, `drafts/render_chase.py`).
+- `game.js` — runtime (3D world, traffic, orders, shop, save, sounds)
+- `three.min.js` — Three.js r160 (MIT licence, header retained)
+- `img/home-screen.png` — Dawud's exact home screen image
 
 ## Play
-Serve the folder statically and open `index.html` on a phone (portrait).
-Steering wheel bottom-left (or drag the road), horn + rocket bottom-right,
-pause top-left for upgrades/settings. Progress saves in localStorage.
+Serve the folder statically and open `index.html`. Phone portrait or
+computer (vertical fit). Steering wheel bottom-left (or drag the road),
+horn + rocket bottom-right, pause top-left for upgrades/settings.
+Keyboard: A/D or arrows steer, Space horn, Shift/W/↑ rocket boost.
+Progress saves in localStorage.

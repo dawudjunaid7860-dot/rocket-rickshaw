@@ -6,10 +6,16 @@
 <title>Rocket Rickshaw — Desi Delivery</title>
 <style>
   * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-  html,body { width:100%; height:100%; overflow:hidden; background:linear-gradient(180deg,#5db9f5 0%,#a8dcf7 34%,#ffe3b3 46%,#eecfa4 47%,#e6c391 100%);
+  html,body { width:100%; height:100%; overflow:hidden; background:linear-gradient(180deg,#3f9be0 0%,#8fd0f5 30%,#ffe3b3 52%,#e8bd85 72%,#c98f4e 100%);
     font-family:"Baloo 2","Comic Sans MS",system-ui,-apple-system,sans-serif;
     touch-action:none; user-select:none; -webkit-user-select:none; }
-  #game { position:fixed; inset:0; display:block; }
+  body::before { content:""; position:fixed; inset:-60px; z-index:0;
+    background:url("img/home-screen.png") center/cover no-repeat;
+    filter:blur(46px) brightness(.78) saturate(1.25); transform:scale(1.1); }
+  #game { position:fixed; inset:0; display:block; z-index:1; }
+  #frame { position:fixed; z-index:5; pointer-events:none; display:none;
+    border:3px solid rgba(255,246,232,.9); border-radius:6px;
+    box-shadow:0 24px 70px rgba(60,30,0,.55), 0 0 0 1px rgba(90,50,0,.25); }
   #home { position:fixed; inset:0; z-index:20; overflow:hidden; background:#f7b733; }
   #home::before { content:""; position:absolute; inset:-40px;
     background:url("img/home-screen.png") center/cover no-repeat;
@@ -124,6 +130,7 @@
 </head>
 <body>
 <canvas id="game"></canvas>
+<div id="frame"></div>
 
 <div id="hud">
   <button id="btn-pause" aria-label="Pause"><span class="bars"><i></i><i></i></span></button>
@@ -179,6 +186,7 @@
   <div id="loadbar"><div id="loadfill"></div></div>
 </div>
 
+<script src="three.min.js"></script>
 <script src="game.js"></script>
 </body>
 </html>
