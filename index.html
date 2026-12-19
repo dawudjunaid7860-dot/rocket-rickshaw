@@ -6,16 +6,19 @@
 <title>Rocket Rickshaw — Desi Delivery</title>
 <style>
   * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-  html,body { width:100%; height:100%; overflow:hidden; background:#f7b733;
+  html,body { width:100%; height:100%; overflow:hidden; background:linear-gradient(180deg,#5db9f5 0%,#a8dcf7 34%,#ffe3b3 46%,#eecfa4 47%,#e6c391 100%);
     font-family:"Baloo 2","Comic Sans MS",system-ui,-apple-system,sans-serif;
     touch-action:none; user-select:none; -webkit-user-select:none; }
   #game { position:fixed; inset:0; display:block; }
-  #home { position:fixed; inset:0; z-index:20; background:#f7b733; }
-  #home img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+  #home { position:fixed; inset:0; z-index:20; overflow:hidden; background:#f7b733; }
+  #home::before { content:""; position:absolute; inset:-40px;
+    background:url("img/home-screen.png") center/cover no-repeat;
+    filter:blur(28px) brightness(.82) saturate(1.15); transform:scale(1.08); }
+  #home img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
   .home-btn { position:absolute; background:transparent; border:0; cursor:pointer; }
   .home-btn:active { background:rgba(255,255,255,.18); border-radius:24px; }
   /* ---------- HUD like the inspo ---------- */
-  #hud { position:fixed; inset:0; z-index:10; pointer-events:none; display:none; }
+  #hud { position:fixed; left:0; top:0; width:100%; height:100%; z-index:10; pointer-events:none; display:none; }
   .pill { position:absolute; display:flex; align-items:center; gap:7px;
     background:linear-gradient(180deg,#5a4632,#3d2c1c); color:#fff6e8; font-weight:800;
     border:3px solid #ffb400; border-radius:999px; box-shadow:0 4px 12px rgba(60,30,0,.4); }
@@ -61,7 +64,7 @@
     left:50%; top:50%; }
   #wheel-inner::before { width:88%; height:13px; transform:translate(-50%,-50%); border-radius:7px; }
   #wheel-inner::after { width:13px; height:52%; transform:translate(-50%,0); border-radius:7px; }
-  #wheel-hub { position:absolute; left:50%; top:50%; width:34px; height:34px; border-radius:50%;
+  #wheel-hub { font-weight:900; color:#7a2e0e; position:absolute; left:50%; top:50%; width:34px; height:34px; border-radius:50%;
     transform:translate(-50%,-50%); background:#d8d2c2; box-shadow:0 2px 6px rgba(0,0,0,.4);
     display:flex; align-items:center; justify-content:center; font-size:16px; }
   .drive-btn { position:absolute; pointer-events:auto; cursor:pointer; border:0; font-family:inherit;
@@ -107,14 +110,24 @@
     color:#7a2e0e; font-weight:800; font-size:20px; }
   #loadbar { width:210px; height:14px; background:rgba(255,255,255,.45); border-radius:99px; overflow:hidden; }
   #loadfill { height:100%; width:0%; background:#159947; border-radius:99px; transition:width .2s; }
+  #kbd-hint { display:none; position:absolute; left:50%; top:188px; transform:translateX(-50%);
+    background:rgba(61,44,28,.82); color:#fff6e8; font-weight:700; font-size:12px;
+    padding:5px 12px; border-radius:999px; border:2px solid rgba(255,180,0,.7); white-space:nowrap; }
+  .ic-svg { width:24px; height:24px; display:block; }
+  #btn-pause .bars { display:flex; gap:5px; justify-content:center; }
+  #btn-pause .bars i { width:6px; height:20px; border-radius:3px; background:#5a4632; display:block; }
+  .drive-btn svg { width:58%; height:58%; }
+  @media (orientation:landscape) and (min-width:700px) {
+    #kbd-hint { display:block; }
+  }
 </style>
 </head>
 <body>
 <canvas id="game"></canvas>
 
 <div id="hud">
-  <button id="btn-pause" aria-label="Pause">⏸</button>
-  <div class="pill" id="timer"><span class="ic">⏱</span><span id="timer-text">01:24</span></div>
+  <button id="btn-pause" aria-label="Pause"><span class="bars"><i></i><i></i></span></button>
+  <div class="pill" id="timer"><svg class="ic-svg" viewBox="0 0 24 24" fill="none" stroke="#ffb400" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></svg><span id="timer-text">01:24</span></div>
   <div class="pill" id="cash"><span class="star">★</span><span id="cash-text">₹0</span></div>
   <div id="order">
     <div class="icons" id="order-icons">🍛 + 🫓</div>
@@ -125,10 +138,11 @@
   </div>
   <canvas id="minimap" width="208" height="208"></canvas>
   <div id="toast"></div>
-  <div id="wheel"><div id="wheel-inner"></div><div id="wheel-hub">🛺</div></div>
-  <button id="btn-horn" class="drive-btn" aria-label="Horn">📣</button>
+  <div id="kbd-hint">A/D steer · Space horn · Shift boost</div>
+  <div id="wheel"><div id="wheel-inner"></div><div id="wheel-hub">RR</div></div>
+  <button id="btn-horn" class="drive-btn" aria-label="Horn"><svg viewBox="0 0 24 24" fill="#c2410c"><path d="M3 10v4h3l7 5V5L6 10H3z"/><path d="M16 9c1.2 1 1.2 5 0 6M18.5 7c2 1.8 2 8.2 0 10" stroke="#c2410c" stroke-width="2" fill="none" stroke-linecap="round"/></svg></button>
   <div id="boostmeter"><div id="boostfill"></div></div>
-  <button id="btn-boost" class="drive-btn" aria-label="Rocket boost">🚀</button>
+  <button id="btn-boost" class="drive-btn" aria-label="Rocket boost"><svg viewBox="0 0 24 24"><path d="M12 2c3 2.5 4.5 6.5 4.5 10l3 3.5-3.7-.7c-.7 1.6-2 3-3.8 3.7-1.8-.7-3.1-2.1-3.8-3.7L4.5 15.5 7.5 12C7.5 8.5 9 4.5 12 2z" fill="#e23b2e"/><circle cx="12" cy="9" r="2.2" fill="#fff6e8"/><path d="M10 19c.5 1.6 1.2 2.6 2 3.4.8-.8 1.5-1.8 2-3.4-1.3.5-2.7.5-4 0z" fill="#ff7a1a"/></svg></button>
 </div>
 
 <div id="home" style="display:none">

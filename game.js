@@ -9,6 +9,9 @@ const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 let viewScale = 1, viewOX = 0, viewOY = 0;
 function resize() {
+  // Vertical game on every screen: scale the 390x844 play area to fit
+  // (full height on computer), centred, nothing cropped. Re-runs live
+  // on resize/rotation; game state is untouched.
   const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
   canvas.width = Math.round(innerWidth * dpr);
   canvas.height = Math.round(innerHeight * dpr);
@@ -17,9 +20,17 @@ function resize() {
   viewScale = Math.min(innerWidth / W, innerHeight / H) * dpr;
   viewOX = (canvas.width - W * viewScale) / 2;
   viewOY = (canvas.height - H * viewScale) / 2;
+  const hud = document.getElementById('hud');
+  if (hud) {
+    hud.style.left = (viewOX / dpr) + 'px';
+    hud.style.top = (viewOY / dpr) + 'px';
+    hud.style.width = (W * viewScale / dpr) + 'px';
+    hud.style.height = (H * viewScale / dpr) + 'px';
+  }
   layoutHomeButtons();
 }
 addEventListener('resize', resize);
+addEventListener('orientationchange', () => setTimeout(resize, 60));
 
 // ---- Save ----
 const SAVE_KEY = 'rocketRickshawSaveV1';
@@ -875,16 +886,28 @@ function bindInput() {
   $('settings-close').addEventListener('click', () =>
     $('settings-panel').style.display = 'none');
 
+  const keys = new Set();
+  const applyKeys = () => {
+    const left = keys.has('arrowleft') || keys.has('a');
+    const right = keys.has('arrowright') || keys.has('d');
+    if (left || right) {
+      state.steer = (right ? 1 : 0) - (left ? 1 : 0);
+      inner.style.transform = `rotate(${state.steer * 115}deg)`;
+    } else if (!wheelDrag && !roadDrag) {
+      state.steer = 0;
+      inner.style.transform = 'rotate(0deg)';
+    }
+    state.boosting = keys.has('shift') || keys.has('w') || keys.has('arrowup');
+  };
   addEventListener('keydown', e => {
-    if (e.key === 'ArrowLeft') state.steer = -1;
-    if (e.key === 'ArrowRight') state.steer = 1;
-    if (e.key === ' ') { e.preventDefault(); initAudio(); honk(); }
-    if (e.key === 'Shift') state.boosting = true;
+    const k = e.key.toLowerCase();
+    if (['arrowleft','arrowright','arrowup',' '].includes(k)) e.preventDefault();
+    if (k === ' ') { if (!e.repeat) { initAudio(); honk(); } return; }
+    if ((k === 'shift' || k === 'w') && !state.boosting && state.boost > 4) sfx.boost();
+    keys.add(k); applyKeys();
   });
-  addEventListener('keyup', e => {
-    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') state.steer = 0;
-    if (e.key === 'Shift') state.boosting = false;
-  });
+  addEventListener('keyup', e => { keys.delete(e.key.toLowerCase()); applyKeys(); });
+  addEventListener('blur', () => { keys.clear(); applyKeys(); });
 }
 
 // ---- Home screen (exact image, invisible buttons over drawn ones) ----
@@ -892,7 +915,7 @@ function layoutHomeButtons() {
   const img = $('home-img');
   if (!img) return;
   const iw = 851, ih = 1848;
-  const scale = Math.max(innerWidth / iw, innerHeight / ih);
+  const scale = Math.min(innerWidth / iw, innerHeight / ih);
   const dw = iw * scale, dh = ih * scale;
   const ox = (innerWidth - dw) / 2, oy = (innerHeight - dh) / 2;
   const place = (id, x0, y0, x1, y1) => {
@@ -929,15 +952,38 @@ function frame(now) {
   const dt = Math.min(0.05, (now - lastT) / 1000);
   lastT = now;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = '#f7b733';
+  // Intentional side fill: sky-to-street gradient aligned with the
+  // play area horizon, so the vertical rectangle sits in a scene.
+  const horizonPx = viewOY + (HORIZON + 26) * viewScale;
+  const bg = ctx.createLinearGradient(0, 0, 0, canvas.height);
+  const hf = Math.max(0.05, Math.min(0.95, horizonPx / canvas.height));
+  bg.addColorStop(0, '#4aa8e8');
+  bg.addColorStop(Math.max(0, hf - 0.16), '#a8dcf7');
+  bg.addColorStop(hf, '#ffe3b3');
+  bg.addColorStop(Math.min(1, hf + 0.02), '#eecfa4');
+  bg.addColorStop(1, '#d9a860');
+  ctx.fillStyle = bg;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
+  // soft shadow + warm border around the vertical play area
+  ctx.save();
+  ctx.shadowColor = 'rgba(70,35,0,0.45)';
+  ctx.shadowBlur = 42;
+  ctx.fillStyle = '#000';
+  ctx.fillRect(viewOX, viewOY, W * viewScale, H * viewScale);
+  ctx.restore();
   ctx.setTransform(viewScale, 0, 0, viewScale, viewOX, viewOY);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, W, H);
+  ctx.clip();
   if (state.mode === 'play') update(dt);
   else if (state.mode === 'pause') { /* frozen world behind panel */ }
   if (state.mode !== 'home') drawWorld();
-  else { // gentle street backdrop behind home is covered by image; nothing
-    drawSky(now / 1000); drawRoad();
-  }
+  else { drawSky(now / 1000); drawRoad(); }
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(255,246,232,0.85)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(1.5, 1.5, W - 3, H - 3);
 }
 
 (async function boot() {
