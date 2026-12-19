@@ -430,20 +430,39 @@ function mergeStatic(root) {
     while (p && p !== root) { if (p.userData.keep) return true; p = p.parent; }
     return false;
   };
+  const isPlain = m => m.isMeshStandardMaterial && !m.map && !m.transparent &&
+    !(m.emissive && m.emissive.getHex() !== 0) && !(m.metalness > 0.2);
   root.traverse(o => {
-    if (!o.isMesh || o.userData.keep || hasKeep(o) || Array.isArray(o.material)) return;
-    const m = o.material;
-    const plain = m.isMeshStandardMaterial && !m.map && !m.transparent &&
-      !(m.emissive && m.emissive.getHex() !== 0) && !(m.metalness > 0.2);
-    const key = plain ? 'VC' : m;
-    if (!buckets.has(key)) buckets.set(key, { geos: [], cols: [], cast: false, recv: false });
-    const b = buckets.get(key);
-    const g = o.geometry.clone();
-    g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
-    b.geos.push(g);
-    b.cols.push(plain ? m.color : null);
-    b.cast = b.cast || o.castShadow;
-    b.recv = b.recv || o.receiveShadow;
+    if (!o.isMesh || o.userData.keep || hasKeep(o)) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    const groups = (Array.isArray(o.material) && o.geometry.groups.length)
+      ? o.geometry.groups : [{ start: 0, count: Infinity, materialIndex: 0 }];
+    const world = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
+    for (const grp of groups) {
+      const m = mats[grp.materialIndex || 0];
+      if (!m) continue;
+      const plain = isPlain(m);
+      const key = plain ? 'VC' : m;
+      if (!buckets.has(key)) buckets.set(key, { geos: [], cols: [], cast: false, recv: false });
+      const b = buckets.get(key);
+      let geo = o.geometry.clone();
+      // slice to this material group (indexed or not)
+      const total = geo.index ? geo.index.count : geo.attributes.position.count;
+      const startI = grp.start || 0;
+      const countI = Math.min(grp.count === Infinity ? total - startI : grp.count, total - startI);
+      if (startI > 0 || countI < total) {
+        const srcIdx = geo.index ? geo.index.array
+          : Array.from({ length: total }, (_, k) => k);
+        geo.setIndex(Array.from(srcIdx.slice(startI, startI + countI)));
+      } else if (!geo.index) {
+        geo.setIndex(Array.from({ length: total }, (_, k) => k));
+      }
+      geo.applyMatrix4(world);
+      b.geos.push(geo);
+      b.cols.push(plain ? m : null);
+      b.cast = b.cast || o.castShadow;
+      b.recv = b.recv || o.receiveShadow;
+    }
     remove.push(o);
   });
   remove.forEach(o => o.parent.remove(o));
@@ -456,11 +475,18 @@ function mergeStatic(root) {
     let vo = 0, io = 0;
     b.geos.forEach((g, gi) => {
       pos.set(g.attributes.position.array, vo * 3);
-      nor.set(g.attributes.normal.array, vo * 3);
+      if (g.attributes.normal) nor.set(g.attributes.normal.array, vo * 3);
       if (g.attributes.uv) uv.set(g.attributes.uv.array, vo * 2);
-      const c = b.cols[gi];
-      if (c) for (let i = 0; i < g.attributes.position.count; i++) {
-        col[(vo + i) * 3] = c.r; col[(vo + i) * 3 + 1] = c.g; col[(vo + i) * 3 + 2] = c.b;
+      const m = b.cols[gi];
+      if (m) {
+        const c = m.color, vc = (m.vertexColors && g.attributes.color)
+          ? g.attributes.color.array : null;
+        for (let i = 0; i < g.attributes.position.count; i++) {
+          const k = vc ? (g.attributes.color.itemSize === 4 ? i * 4 : i * 3) : 0;
+          col[(vo + i) * 3]     = c.r * (vc ? vc[k] : 1);
+          col[(vo + i) * 3 + 1] = c.g * (vc ? vc[k + 1] : 1);
+          col[(vo + i) * 3 + 2] = c.b * (vc ? vc[k + 2] : 1);
+        }
       }
       const idxArr = g.index.array;
       for (let i = 0; i < idxArr.length; i++) idx[io + i] = idxArr[i] + vo;
@@ -703,6 +729,32 @@ function makeRickshaw(o) {
     driver.userData.armLock = true;
     g.add(driver);
     g.userData.driver = driver;
+    // --- hero detail pass: chrome, trim, plate, scalloped valance ---
+    const chrome = new THREE.MeshStandardMaterial({ color: 0xe8ecf2,
+      roughness: 0.18, metalness: 0.85 });
+    const bumper = cyl(chrome, 0, 0.42, 1.38, 0.13, 1.5, 0.13, g);
+    bumper.rotation.z = Math.PI / 2;
+    const bumperF = cyl(chrome, 0, 0.42, -1.78, 0.13, 1.1, 0.13, g);
+    bumperF.rotation.z = Math.PI / 2;
+    box(mat(0xfff6e8, 0.6), 0, 0.42, 1.42, 0.62, 0.2, 0.04, g, false); // plate
+    [-0.77, 0.77].forEach(x => {
+      box(chrome, x, 0.82, 0.1, 0.05, 0.09, 2.1, g, false);          // side trim
+      box(mat(0x22242a, 0.85), x, 0.22, 1.32, 0.3, 0.42, 0.06, g);   // mudflaps
+      box(chrome, x * 1.02, 0.3, -0.35, 0.16, 0.07, 0.8, g);         // side step
+    });
+    for (let i = 0; i < 9; i++) {                                      // scalloped canopy edge
+      const x = -0.72 + i * 0.18;
+      sph(trimM, x, 1.94, -0.5, 0.17, 0.17, 0.1, g, false);
+      sph(trimM, x, 1.94, 1.36, 0.17, 0.17, 0.1, g, false);
+    }
+    const exhaust = cyl(chrome, 0.62, 0.3, 1.42, 0.11, 0.5, 0.11, g);
+    exhaust.rotation.x = Math.PI / 2 - 0.25;
+    // white-wall rings on rear wheels
+    [-0.78, 0.78].forEach(x => {
+      const ring = mesh(new THREE.TorusGeometry(0.27, 0.045, 8, 24),
+        mat(0xf7f0e2, 0.7), x + (x > 0 ? 0.11 : -0.11), 0.38, 0.92, 1, 1, 1, g, false);
+      ring.rotation.y = Math.PI / 2;
+    });
   }
   g.userData.wheels = wheels;
   g.userData.canopy = canopy;
@@ -764,15 +816,7 @@ function makeScooter(col, riderCol, helmetCol, scarf) {
     hub.rotation.z = Math.PI / 2;
     wheels.push(w);
   });
-  const rider = makePerson({ shirt: riderCol, pants: 0x3a3f4a,
-    helmet: helmetCol, bun: !!scarf, skin: pick(SKIN) });
-  rider.position.set(0, 0.52, 0.18);
-  rider.scale.setScalar(0.92);
-  rider.userData.legL.rotation.x = -1.15; rider.userData.legR.rotation.x = -1.15;
-  rider.userData.armL.rotation.x = -0.85; rider.userData.armR.rotation.x = -0.85;
-  rider.userData.armL.rotation.z = 0.42; rider.userData.armR.rotation.z = -0.42;
-  rider.userData.armLock = true;
-  g.add(rider);
+  const rider = new THREE.Group(); // no rider yet (people round later)
   if (scarf) {
     const sc = box(mat(0xff5d8f, 0.85), 0.14, 1.78, 0.62, 0.2, 0.07, 0.85, g);
     sc.rotation.x = 0.35;
@@ -780,7 +824,6 @@ function makeScooter(col, riderCol, helmetCol, scarf) {
   }
   g.userData.wheels = wheels; g.userData.rider = rider;
   wheels.forEach(w => { w.userData.keep = true; mergeStatic(w); });
-  rider.userData.keep = true;
   if (g.userData.scarf) g.userData.scarf.userData.keep = true;
   mergeStatic(g);
   return g;
@@ -956,6 +999,20 @@ function makeTree(palm) {
   }
   return g;
 }
+
+function makeAssetTree(seed) {
+  if (!assetsReady || hash(seed * 31.3) < 0.35) return null;
+  const name = hash(seed * 37.7) < 0.5 ? 'buriti' : 'ipe_amarelo';
+  const model = assetClone(name, seed);
+  if (!model) return null;
+  const g = new THREE.Group();
+  model.scale.setScalar(name === 'buriti' ? 3.4 : 3.1);
+  const bb = new THREE.Box3().setFromObject(model);
+  model.position.y = -bb.min.y;
+  g.add(model);
+  return g;
+}
+
 function makeLamp() {
   const g = new THREE.Group();
   const iron = mat(0x2e3a42, 0.55);
@@ -1000,17 +1057,7 @@ function makeStall(withMonkey) {
   // naan stack
   for (let i = 0; i < 4; i++)
     cyl(mat(0xf2d8a7, 0.85), -1.45, 1.36 + i * 0.07, -0.35, 0.62, 0.06, 0.62, g, false);
-  // vendor behind counter
-  const vendor = makePerson({ shirt: 0xffffff, pants: 0x74421f, moustache: true,
-                              skin: pick(SKIN) });
-  vendor.position.set(-0.45, 0.15, -0.95);
-  vendor.scale.setScalar(0.95);
-  const cap = cyl(mat(0xffffff, 0.85), 0, 0, 0, 0.4, 0.22, 0.4, vendor.userData.head);
-  cap.position.y = 0.42;
-  vendor.userData.armR.rotation.x = -0.9;
-  vendor.userData.armLock = true;
-  g.add(vendor);
-  animProps.push({ kind: 'vendor', obj: vendor, phase: rand(0, 9) });
+  // (no vendor — people assets come in a later round, per Dawud)
   // crates + clay pots beside
   box(wood, -2.05, 0.32, 0.55, 0.65, 0.65, 0.65, g);
   box(woodD, -2.0, 0.95, 0.5, 0.55, 0.55, 0.55, g);
@@ -1018,7 +1065,6 @@ function makeStall(withMonkey) {
     sph(mat(0xc96f3b, 0.9), p[0], 0.34, p[1], 0.52, 0.66, 0.52, g);
     cyl(mat(0xa8542a, 0.9), p[0], 0.72, p[1], 0.3, 0.18, 0.3, g);
   });
-  vendor.userData.keep = true;
   if (withMonkey) {
     const monkey = makeMonkey();
     monkey.userData.keep = true;
@@ -1029,7 +1075,116 @@ function makeStall(withMonkey) {
   }
   return g;
 }
-function makeBuilding(side, seed) {
+
+// ---------- Downloaded asset packs (free licences, see README credits) ----------
+// B2 Retro Town Buildings + B3 Low Poly City Kit, both CC0 by Kayque Rotondo.
+// (B1/B4 itch.io and B5 lowpoly.download could not be fetched without a
+// browser download flow; Sketchfab rickshaws R1/R5 need a login — pending.)
+const ASSETS = {};
+let assetsReady = false;
+const ASSET_FILES = ['street_shop_1','street_shop_2','street_shop_3','street_shop_4',
+  'low_rise_building','low_rise_building_with_awning','downtown_office_building',
+  'seafront_apartment_building','parked_car_light','street_light',
+  'loja_esquina','predio_misto','galeria_salas','hotel','predio_apartamentos',
+  'predio_economico','carro','taxi','buriti','ipe_amarelo','quiosque'];
+const PASTELS = [0xf7a8b8, 0xf9c784, 0xfde8c9, 0xe8b4d8, 0xf6b17a, 0xa8d8b9,
+                 0xf4d35e, 0xffb59e, 0xcdb4f0, 0x9fd4e8];
+const PASTEL_TRIM = [0xe23b2e, 0x159947, 0x2e6be6, 0xff7a1a, 0xff5d8f, 0x7a4a9e];
+function loadAssets() {
+  if (!THREE.GLTFLoader) return Promise.resolve(false);
+  const loader = new THREE.GLTFLoader();
+  const jobs = ASSET_FILES.map(name => new Promise(res => {
+    loader.load('assets/' + name + '.glb',
+      gltf => { ASSETS[name] = gltf.scene; res(true); },
+      undefined, () => res(false));
+  }));
+  const timeout = new Promise(res => setTimeout(() => res(false), 6000));
+  return Promise.race([Promise.all(jobs).then(() => true), timeout])
+    .then(ok => { assetsReady = ok && Object.keys(ASSETS).length > 8; return assetsReady; });
+}
+// Clone an asset, recolouring wall/plot materials into the pastel palette so
+// packs from different sources read as one Indian street.
+function assetClone(name, seed) {
+  const src = ASSETS[name];
+  if (!src) return null;
+  const pastel = new THREE.Color(PASTELS[(hash(seed * 3.7) * PASTELS.length) | 0]);
+  const trim = new THREE.Color(PASTEL_TRIM[(hash(seed * 9.1) * PASTEL_TRIM.length) | 0]);
+  const obj = src.clone(true);
+  obj.traverse(o => {
+    if (!o.isMesh) return;
+    o.castShadow = false; o.receiveShadow = true;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    const cloned = mats.map(m => {
+      const c = m.clone();
+      const n = (c.name || '').toLowerCase();
+      if (/parede|creme|concreto$|tinta|salmao/.test(n)) c.color.copy(pastel);
+      else if (/grama|piso/.test(n)) c.color.set(0xe8d9bd);       // plot -> pavement
+      else if (/telhado/.test(n)) c.color.copy(trim);
+      else if (n === 'liso') c.color.copy(pastel).multiplyScalar(1.35);
+      c.roughness = Math.max(c.roughness != null ? c.roughness : 0.9, 0.8);
+      c.metalness = 0;
+      return c;
+    });
+    o.material = Array.isArray(o.material) ? cloned : cloned[0];
+  });
+  return obj;
+}
+// Asset building with Indian-street dressing (sign, awning, bougainvillea).
+// Returns null if assets not loaded (caller falls back to coded building).
+const B2_BUILDINGS = [ // [name, scale, frontageWidthAlongZ after rotation]
+  ['street_shop_1', 1.3], ['street_shop_2', 1.3], ['street_shop_3', 1.3],
+  ['street_shop_4', 1.3], ['low_rise_building', 0.95],
+  ['low_rise_building_with_awning', 1.0], ['downtown_office_building', 0.9],
+  ['seafront_apartment_building', 0.62]];
+const B3_BUILDINGS = [ // 1.9-unit plots, scaled up
+  ['loja_esquina', 7.6], ['predio_misto', 7.2], ['galeria_salas', 7.6],
+  ['hotel', 6.4], ['predio_apartamentos', 7.0], ['predio_economico', 7.6]];
+function makeAssetBuilding(side, seed) {
+  if (!assetsReady) return null;
+  const useB3 = hash(seed * 13.7) < 0.45;
+  const list = useB3 ? B3_BUILDINGS : B2_BUILDINGS;
+  const [name, scale] = list[(hash(seed * 7.7) * list.length) | 0];
+  const model = assetClone(name, seed);
+  if (!model) return null;
+  const g = new THREE.Group();
+  model.scale.setScalar(scale);
+  // B2 front faces +z with width on x; B3 front faces +z on a square plot.
+  // Rotate so the front faces the road and width runs along the street.
+  model.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+  const bb = new THREE.Box3().setFromObject(model);
+  const depth = bb.max.x - bb.min.x;
+  model.position.x = side * (8.55 + depth / 2) - (bb.min.x + bb.max.x) / 2 + (side > 0 ? 0 : 0);
+  model.position.y = -bb.min.y - 0.05;
+  model.position.z = -(bb.min.z + bb.max.z) / 2;
+  g.add(model);
+  const fx = side * 8.5;
+  // sign board + striped awning at street level
+  const signM = new THREE.MeshStandardMaterial({ map: pick(SIGN_TEX), roughness: 0.7 });
+  const sign = new THREE.Mesh(GEO.box, [signM, signM, mat(0x5a4632, 0.8),
+    mat(0x5a4632, 0.8), mat(0x5a4632, 0.8), mat(0x5a4632, 0.8)]);
+  sign.scale.set(0.16, 1.05, 3.8);
+  sign.position.set(fx - side * 0.35, 4.6, rand(-3.5, 3.5));
+  sign.castShadow = false;
+  g.add(sign);
+  const awnM = new THREE.MeshStandardMaterial({ map: pick(AWNING_TEX),
+    roughness: 0.85, side: THREE.DoubleSide });
+  const awn = box(awnM, fx - side * 1.0, 3.45, sign.position.z, 2.2, 0.09, 6.2, g);
+  awn.rotation.z = side * 0.32;
+  if (hash(seed * 17.9) > 0.4) {
+    const bz = rand(-6, 6);
+    for (let i = 0; i < 10; i++)
+      sph(mat(pick([0xff5d8f, 0xe23b6e, 0xff8fab, 0x3fae4a]), 0.9),
+        fx - side * rand(0.05, 0.45), rand(5.6, 8.6), bz + rand(-1.2, 1.2),
+        rand(0.26, 0.48), rand(0.26, 0.48), rand(0.26, 0.48), g, false);
+  }
+  // rooftop water tank silhouette on some
+  if (hash(seed * 23.7) > 0.55)
+    cyl(mat(0x2b2b30, 0.8), side * rand(11, 13), rand(10.5, 13), rand(-5, 5),
+      1.5, 1.5, 1.5, g);
+  return g;
+}
+
+function makeBuildingCoded(side, seed) {
   const g = new THREE.Group();
   const hgt = 10.5 + hash(seed * 3.1) * 6.5;
   const wid = SEG_LEN - 1.2, dep = 7;
@@ -1175,7 +1330,8 @@ function makeSegment(seed) {
     const walk = box(walkMat, side * 7.05, 0.09, 0, 3.1, 0.18, SEG_LEN, g, false);
     walk.receiveShadow = true;
     if (side < 0) walk.rotation.y = Math.PI;
-    g.add(makeBuilding(side, seed * 2 + (side > 0 ? 1 : 0)));
+    g.add(makeAssetBuilding(side, seed * 2 + (side > 0 ? 1 : 0)) ||
+          makeBuildingCoded(side, seed * 2 + (side > 0 ? 1 : 0)));
     // sidewalk props, seeded
     const r = hash(seed * 41 + side * 7);
     const pz = rand(-7.5, 7.5);
@@ -1186,7 +1342,7 @@ function makeSegment(seed) {
       stall.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
       g.add(stall);
     } else if (r < 0.62) {
-      const tree = makeTree(hash(seed * 59 + side) > 0.6);
+      const tree = makeAssetTree(seed) || makeTree(hash(seed * 59 + side) > 0.6);
       tree.userData.caster = true;
       tree.position.set(side * 7.5, 0.18, pz);
       g.add(tree);
@@ -1263,12 +1419,19 @@ function makeSegment(seed) {
   return g;
 }
 const segments = [];
-for (let i = 0; i < SEG_COUNT; i++) {
-  const seg = makeSegment(i + 1);
-  seg.userData.index = i;
-  worldGroup.add(seg);
-  segments.push(seg);
+function buildSegments() {
+  for (const s of segments) worldGroup.remove(s);
+  segments.length = 0;
+  animProps.length = 0;
+  for (let i = 0; i < SEG_COUNT; i++) {
+    const seg = makeSegment(i + 1);
+    seg.userData.index = i;
+    worldGroup.add(seg);
+    segments.push(seg);
+  }
 }
+buildSegments();                       // coded street immediately
+loadAssets().then(ok => { if (ok) buildSegments(); });  // swap in asset street
 const archway = mergeStatic(makeArchway());
 worldGroup.add(archway);
 let nextArchZ = 250;
@@ -1412,11 +1575,32 @@ function hornRadius() { return 52 + save.up.horn * 16; }
 const vehicles = [], cows = [], processions = [], peds = [];
 let spawnZ = 42, nextCowZ = 200, nextProcZ = 620;
 const CAR_COLS = [0xffc21a, 0x2e9be6, 0xe23b2e, 0xffffff, 0x159947, 0xff7a1a];
+
+function makeAssetCar() {
+  if (!assetsReady) return null;
+  const name = pick(['carro', 'taxi', 'parked_car_light']);
+  const model = assetClone(name, rand(0, 99));
+  if (!model) return null;
+  const g = new THREE.Group();
+  // carro/taxi are ~0.95 long facing +x-ish; parked_car_light is real metres.
+  const s = name === 'parked_car_light' ? 0.92 : 4.1;
+  model.scale.setScalar(s);
+  if (name !== 'parked_car_light') model.rotation.y = Math.PI / 2;
+  const bb = new THREE.Box3().setFromObject(model);
+  model.position.y = -bb.min.y;
+  model.position.x = -(bb.min.x + bb.max.x) / 2;
+  model.position.z = -(bb.min.z + bb.max.z) / 2;
+  model.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  g.add(model);
+  g.userData.wheels = [];
+  return g;
+}
+
 function spawnVehicle(z) {
   const oncoming = Math.random() < 0.4;
   const kind = pick(['car', 'scooter', 'rickshaw', 'scooter', 'car', 'scooter']);
   let group;
-  if (kind === 'car') group = makeCar(pick(CAR_COLS));
+  if (kind === 'car') group = makeAssetCar() || makeCar(pick(CAR_COLS));
   else if (kind === 'scooter') group = makeScooter(
     pick([0xffc21a, 0xff5d8f, 0x2e9be6, 0xe23b2e, 0x159947]),
     pick(CLOTH), pick([0xffc21a, 0xffffff, 0xe23b2e, 0x2e6be6]),
@@ -1539,11 +1723,7 @@ function spawnAhead() {
     spawnCow(nextCowZ);
     nextCowZ += rand(230, 420);
   }
-  while (nextProcZ < player.z + 380) {
-    spawnProcession(nextProcZ);
-    nextProcZ += rand(620, 980);
-  }
-  while (peds.length < 8) spawnPed();
+  // Wedding procession + pedestrians paused until the people-assets round.
 }
 
 // ---------- Orders / HUD ----------
@@ -1580,7 +1760,7 @@ function placeTargetVisuals() {
   pickupStall.position.set(t.side * 7.15, 0.18, -t.z);
   pickupStall.rotation.y = t.side > 0 ? -Math.PI / 2 : Math.PI / 2;
   destHouse.visible = t.type === 'house';
-  customer.visible = t.type === 'house';
+  customer.visible = false; // no people yet (Dawud: people round later)
   destHouse.position.set(t.side * 8.75, 0, -t.z);
   destHouse.rotation.y = t.side > 0 ? 0 : Math.PI;
   customer.position.set(t.side * 6.35, 0.18, -t.z);
@@ -1738,6 +1918,8 @@ function renderShop() {
   document.querySelectorAll('.buy').forEach(b =>
     b.addEventListener('click', () => buyUpgrade(b.dataset.up)));
   $('set-mute').textContent = save.muted ? 'Off' : 'On';
+  const cr = $('credits');
+  if (cr) cr.textContent = 'Buildings & cars: Retro Town Buildings + Low Poly City Kit by Kayque Rotondo (CC0). Three.js (MIT).';
 }
 function buyUpgrade(id) {
   const lvl = save.up[id];
